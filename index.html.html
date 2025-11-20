@@ -1,0 +1,592 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <title>Krishna Cardio & Neuro Hospital — Single File Demo</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap" rel="stylesheet">
+  <style>body{font-family:'Inter',sans-serif}</style>
+ 
+  <script crossorigin src="https://unpkg.com/react@18/umd/react.development.js"></script>
+  <script crossorigin src="https://unpkg.com/react-dom@18/umd/react-dom.development.js"></script>
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+</head>
+<body class="bg-gray-50 text-gray-900">
+  <div id="root"></div>
+
+  <script type="text/babel">
+
+
+const { useState, useEffect, useRef, useMemo } = React;
+
+const uid = (prefix='ID') => prefix + Math.random().toString(36).slice(2,9).toUpperCase();
+
+function useLocalStorage(key, initial) {
+  const [state, setState] = useState(() => {
+    try {
+      const s = localStorage.getItem(key);
+      return s ? JSON.parse(s) : initial;
+    } catch (e) { return initial; }
+  });
+  useEffect(() => {
+    try { localStorage.setItem(key, JSON.stringify(state)); } catch (e) {}
+  }, [key, state]);
+  return [state, setState];
+}
+
+
+function Toasts({ toasts }) {
+  return (
+    <div className="fixed bottom-6 right-6 z-50 flex flex-col items-end gap-3">
+      {toasts.map(t => (
+        <div
+          key={t.id}
+          className={`rounded-xl px-4 py-3 shadow-md border ${t.type==='success' ? 'bg-emerald-100 text-emerald-900' : 'bg-red-100 text-red-900'}`}
+        >
+          {t.message}
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function Logo({ className='' }) {
+  return (
+    <svg viewBox="0 0 100 100" className={className} aria-label="Krishna Logo">
+      <defs>
+        <linearGradient id="g" x1="0" x2="1"><stop offset="0" stopColor="#3556e1"/><stop offset="1" stopColor="#7c5cff"/></linearGradient>
+      </defs>
+      <circle cx="50" cy="50" r="50" fill="url(#g)"/>
+      <path d="M25 50 L35 50 C35 50 40 30 50 50 C60 70 65 50 65 50 L75 50" fill="none" stroke="#fff" strokeWidth="5" strokeLinecap="round"/>
+    </svg>
+  )
+}
+
+
+function App() {
+  
+  const [users, setUsers] = useLocalStorage('krishna_users', []);
+  const [appointments, setAppointments] = useLocalStorage('krishna_appts', []);
+  const [notifications, setNotifications] = useLocalStorage('krishna_notifications', []);
+  const [session, setSession] = useLocalStorage('krishna_session', null);
+  const [theme, setTheme] = useLocalStorage('krishna_theme', 'dark');
+
+
+  const [toasts, setToasts] = useState([]);
+  const addToast = (message, type='success') => {
+    const id = Date.now()+Math.random();
+    setToasts(prev => [...prev, {id, message, type}]);
+    setTimeout(()=> setToasts(prev => prev.filter(t => t.id !== id)), 3000);
+  };
+
+ 
+  useEffect(() => {
+    const hasAdmin = users.some(u => u.role === 'admin');
+    if (!hasAdmin) {
+      setUsers(prev => ([
+        ...prev,
+        { id: 'ADMIN', name: 'Administrator', age: 0, gender:'Other', phone:'0000000000', email:'admin@krishna.com', password:'Admin@123', role:'admin', medical:'' }
+      ]));
+    }
+    
+  }, []);
+
+  const login = (email, password, role) => {
+    const user = users.find(u => u.email.toLowerCase() === email.toLowerCase() && u.password === password && u.role === role);
+    if (user) {
+      setSession({ email: user.email, role: user.role });
+      addToast('Login successful', 'success');
+      return user;
+    }
+    addToast('Invalid credentials', 'error');
+    return null;
+  };
+
+  const logout = () => {
+    setSession(null);
+    addToast('Logged out', 'success');
+  };
+
+  const addUser = (userData) => {
+    if (users.some(u => u.email === userData.email.toLowerCase())) {
+      return false;
+    }
+    const newUser = { ...userData, id: uid('KR'), email: userData.email.toLowerCase(), role: 'patient', medical: '' };
+    setUsers(prev => [...prev, newUser]);
+    return true;
+  };
+
+  const updateUser = (updated) => {
+    setUsers(prev => prev.map(u => u.id === updated.id ? updated : u));
+  };
+
+  const addAppointment = (appt) => {
+    const newAppt = { ...appt, id: uid('AP'), status:'Pending' };
+    setAppointments(prev => [...prev, newAppt]);
+    return newAppt;
+  };
+
+  const updateAppointmentStatus = (id, status) => {
+    let updated = null;
+    setAppointments(prev => prev.map(a => {
+      if (a.id === id) {
+        updated = { ...a, status }; return updated;
+      }
+      return a;
+    }));
+    if (updated) {
+      const note = {
+        id: uid('NT'),
+        patientEmail: updated.patientEmail,
+        message: `Your ${updated.dept} appointment on ${updated.date} has been ${status}.`,
+        read: false,
+        timestamp: new Date().toISOString()
+      };
+      setNotifications(prev => [note, ...prev]);
+      addToast(`Notification created: ${updated.patientEmail}`, 'success');
+    }
+  };
+
+  const markNotificationsAsRead = (email) => {
+    setNotifications(prev => prev.map(n => n.patientEmail === email ? { ...n, read:true } : n));
+  };
+
+ 
+  const currentUser = session ? users.find(u => u.email === session.email && u.role === session.role) : null;
+
+
+  const [route, setRoute] = useState(() => {
+    if (!session) return 'patient-login';
+    return session.role === 'admin' ? 'admin' : 'portal';
+  });
+
+  useEffect(() => {
+    if (session) setRoute(session.role === 'admin' ? 'admin' : 'portal');
+  }, [session]);
+
+  const getStats = () => {
+    const patients = users.filter(u => u.role === 'patient').length;
+    const confirmed = appointments.filter(a => a.status === 'Confirmed').length;
+    return { patients, appointments: appointments.length, confirmed };
+  };
+
+  // theme toggle helper (use functional update to read latest)
+  const toggleTheme = () => {
+    setTheme(prev => {
+      const next = prev === 'dark' ? 'light' : 'dark';
+      addToast(`Theme set to ${next}`, 'success');
+      return next;
+    });
+  };
+
+  return (
+    <div className={theme === 'dark' ? 'min-h-screen bg-[#0b1226] text-white' : 'min-h-screen bg-gray-50 text-gray-900'}>
+      <div className="sticky top-0 z-40 bg-white/70 dark:bg-[#081029]/70 backdrop-blur border-b py-3">
+        <div className="max-w-6xl mx-auto px-4 flex items-center justify-between">
+          <div className="flex items-center gap-3">
+            <div className="w-12 h-12"><Logo className="w-full h-full"/></div>
+            <div>
+              <div className="font-bold">Krishna Cardio & Neuro Hospital</div>
+              <div className="text-xs opacity-80">Heart & Brain Specialty Care</div>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button className="px-3 py-1 rounded-lg border" onClick={() => setRoute('patient-login')}>Home</button>
+            <button className="px-3 py-1 rounded-lg border" onClick={toggleTheme}>{theme === 'dark' ? '☀' : '🌙'}</button>
+            {currentUser ? (
+              <>
+                {currentUser.role === 'patient' && <button className="px-3 py-1 rounded-lg border" onClick={() => setRoute('portal')}>My Portal</button>}
+                {currentUser.role === 'admin' && <button className="px-3 py-1 rounded-lg border" onClick={() => setRoute('admin')}>Dashboard</button>}
+                <button className="px-3 py-1 rounded-lg border" onClick={() => { logout(); setRoute('patient-login'); }}>Logout</button>
+              </>
+            ) : (
+              <button className="px-3 py-1 rounded-lg border" onClick={() => setRoute('patient-login')}>Login</button>
+            )}
+          </div>
+        </div>
+      </div>
+
+      <main className="max-w-6xl mx-auto p-4">
+        {route === 'patient-login' && (
+          <AuthPage
+            currentUser={currentUser}
+            login={(e,p) => { const u = login(e,p,'patient'); if (u) setRoute('portal'); return u; }}
+            register={(data) => addUser(data)}
+            goAdmin={() => setRoute('admin-login')}
+            goAdminLogin={() => setRoute('admin-login')}
+            addToast={addToast}
+          />
+        )}
+
+        {route === 'admin-login' && (
+          <AdminLoginPage
+            login={(e,p) => { const u = login(e,p,'admin'); if (u) setRoute('admin'); return u; }}
+            back={() => setRoute('patient-login')}
+          />
+        )}
+
+        {route === 'portal' && currentUser && currentUser.role === 'patient' && (
+          <PatientPortal
+            currentUser={currentUser}
+            appointments={appointments}
+            addAppointment={(a)=> { const newA = addAppointment(a); addToast(`Booked ${newA.date} ${newA.time}`); }}
+            updateUser={updateUser}
+            notifications={notifications}
+            markNotificationsAsRead={markNotificationsAsRead}
+            addToast={addToast}
+          />
+        )}
+
+        {route === 'admin' && currentUser && currentUser.role === 'admin' && (
+          <AdminDashboard
+            users={users}
+            appointments={appointments}
+            updateAppointmentStatus={updateAppointmentStatus}
+            stats={getStats()}
+            back={() => { setRoute('patient-login'); setSession(null); }}
+            addToast={addToast}
+          />
+        )}
+      </main>
+
+      <footer className="text-center py-6 opacity-80">© {new Date().getFullYear()} Krishna Cardio & Neuro Hospital</footer>
+
+      <Toasts toasts={toasts}/>
+
+    </div>
+  );
+}
+
+
+function AuthPage({ login, register, goAdminLogin, addToast }) {
+  const [tab, setTab] = useState('login');
+  return (
+    <div className="max-w-md mx-auto">
+      <div className="bg-white dark:bg-[#0f1724] rounded-2xl p-6 shadow">
+        <h2 className="text-xl font-bold mb-3">{tab === 'login' ? 'Patient Login' : 'Create Patient Account'}</h2>
+        {tab === 'login' ? <LoginForm onLogin={login} /> : <SignupForm onSignup={(d)=> { const ok = register(d); if (ok){ addToast('Account created! Please login.'); setTab('login'); } else addToast('Email exists','error'); }} />}
+        <div className="flex justify-between items-center mt-4">
+          <button className="text-sm text-blue-600" onClick={()=> setTab(t => t==='login'?'signup':'login')}>{tab==='login'?"Don't have an account? Create one":"Already have an account? Login"}</button>
+          <button className="text-sm" onClick={goAdminLogin}>Admin Login</button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function LoginForm({ onLogin }) {
+  const [email, setEmail] = useState('');
+  const [pass, setPass] = useState('');
+  const handle = (e) => { e.preventDefault(); onLogin(email, pass); };
+  return (
+    <form onSubmit={handle} className="space-y-3">
+      <div><label className="block text-sm">Email</label><input className="w-full px-3 py-2 rounded-lg border" value={email} onChange={e=>setEmail(e.target.value)} required /></div>
+      <div><label className="block text-sm">Password</label><input type="password" className="w-full px-3 py-2 rounded-lg border" value={pass} onChange={e=>setPass(e.target.value)} required /></div>
+      <button className="w-full bg-blue-600 text-white py-2 rounded-lg">Login</button>
+    </form>
+  );
+}
+
+function SignupForm({ onSignup }) {
+  const [form, setForm] = useState({ name:'', age:'', gender:'', phone:'', email:'', password:'' });
+  const change = (e) => setForm({...form, [e.target.name]: e.target.value});
+  const submit = (e) => { e.preventDefault(); const ok = onSignup({ name: form.name, age: parseInt(form.age||'0',10), gender: form.gender, phone: form.phone, email: form.email, password: form.password }); if (!ok) alert('Could not create account'); };
+  return (
+    <form onSubmit={submit} className="space-y-3">
+      <div><input name="name" placeholder="Full name" className="w-full px-3 py-2 rounded-lg border" value={form.name} onChange={change} required /></div>
+      <div className="grid grid-cols-2 gap-2"><input name="age" type="number" placeholder="Age" className="px-3 py-2 rounded-lg border" value={form.age} onChange={change} required /><select name="gender" value={form.gender} onChange={change} className="px-3 py-2 rounded-lg border" required><option value="">Gender</option><option>Male</option><option>Female</option><option>Other</option></select></div>
+      <div><input name="phone" placeholder="Phone" className="w-full px-3 py-2 rounded-lg border" value={form.phone} onChange={change} required /></div>
+      <div><input name="email" type="email" placeholder="Email" className="w-full px-3 py-2 rounded-lg border" value={form.email} onChange={change} required /></div>
+      <div><input name="password" type="password" placeholder="Password" className="w-full px-3 py-2 rounded-lg border" value={form.password} onChange={change} required minLength={6} /></div>
+      <button className="w-full bg-gray-800 text-white py-2 rounded-lg">Create Account</button>
+      <p className="text-xs opacity-70 mt-2">Your account will be saved locally in your browser (demo).</p>
+    </form>
+  );
+}
+
+/** ---------- Admin Login ---------- **/
+function AdminLoginPage({ login, back }) {
+  const [email, setEmail] = useState('admin@krishna.com');
+  const [pass, setPass] = useState('Admin@123');
+  const submit = (e) => { e.preventDefault(); login(email, pass); };
+  return (
+    <div className="max-w-md mx-auto">
+      <div className="bg-white dark:bg-[#0f1724] rounded-2xl p-6 shadow">
+        <h2 className="text-2xl font-bold mb-4 text-center">Admin Login</h2>
+        <form onSubmit={submit} className="space-y-3">
+          <input className="w-full px-3 py-2 rounded-lg border" value={email} onChange={e=>setEmail(e.target.value)} required />
+          <input type="password" className="w-full px-3 py-2 rounded-lg border" value={pass} onChange={e=>setPass(e.target.value)} required/>
+          <button className="w-full bg-blue-600 text-white py-2 rounded-lg">Login as Admin</button>
+        </form>
+        <div className="mt-3 text-center"><button className="text-sm" onClick={back}>Back</button></div>
+      </div>
+    </div>
+  );
+}
+
+/** ---------- Patient Portal ---------- **/
+function PatientPortal({ currentUser, appointments, addAppointment, updateUser, notifications, markNotificationsAsRead, addToast }) {
+  return (
+    <>
+      <div className="grid lg:grid-cols-5 gap-6">
+        <div className="lg:col-span-3 space-y-6">
+          <ProfileCard user={currentUser} updateUser={updateUser} addToast={addToast}/>
+          <MyAppointments currentUser={currentUser} appointments={appointments} />
+        </div>
+        <div className="lg:col-span-2 space-y-6">
+          <BookAppointment currentUser={currentUser} appointments={appointments} addAppointment={addAppointment} addToast={addToast}/>
+          <SymptomAnalyzerStub />
+        </div>
+      </div>
+      <ChatbotStub />
+    </>
+  );
+}
+
+function ProfileCard({ user, updateUser, addToast }) {
+  const [profile, setProfile] = useState(user);
+  useEffect(()=> setProfile(user), [user]);
+  const change = (e) => setProfile(p => ({ ...p, [e.target.name]: e.target.value }));
+  const submit = (e) => { e.preventDefault(); updateUser(profile); addToast('Profile saved','success'); };
+  if (!profile) return null;
+  return (
+    <div className="bg-white dark:bg-[#0f1724] p-5 rounded-2xl shadow">
+      <h3 className="font-bold text-lg mb-3">Patient Profile</h3>
+      <form onSubmit={submit} className="space-y-3">
+        <div className="grid grid-cols-2 gap-2"><input name="name" value={profile.name} onChange={change} className="px-3 py-2 rounded-lg border" required /><input name="age" type="number" value={profile.age} onChange={change} className="px-3 py-2 rounded-lg border" required/></div>
+        <div className="grid grid-cols-2 gap-2"><select name="gender" value={profile.gender} onChange={change} className="px-3 py-2 rounded-lg border"><option value="">Select...</option><option>Male</option><option>Female</option><option>Other</option></select><input name="phone" value={profile.phone} onChange={change} className="px-3 py-2 rounded-lg border" /></div>
+        <div><textarea name="medical" value={profile.medical || ''} onChange={change} className="w-full px-3 py-2 rounded-lg border" placeholder="Medical details..." rows={4}></textarea></div>
+        <button className="bg-blue-600 text-white px-4 py-2 rounded-lg">Save Profile</button>
+      </form>
+    </div>
+  )
+}
+
+function BookAppointment({ currentUser, appointments, addAppointment, addToast }) {
+  const [dept, setDept] = useState('');
+  const [symptoms, setSymptoms] = useState('');
+
+  const fmtDate = d => d.toISOString().slice(0,10);
+  const fmtTime = d => d.toTimeString().slice(0,5);
+
+  const getNextSlot = (department) => {
+    const HOURS = { start:9, end:17, slotMin:20 };
+    const now = new Date();
+    let cur = new Date(now.getTime() + 45*60000);
+    const start = new Date(cur); start.setHours(HOURS.start,0,0,0);
+    const end = new Date(cur); end.setHours(HOURS.end,0,0,0);
+    if (cur > end) { cur.setDate(cur.getDate()+1); cur.setHours(HOURS.start,0,0,0); }
+    if (cur < start) { cur.setHours(HOURS.start,0,0,0); }
+    const rem = cur.getMinutes() % HOURS.slotMin;
+    if (rem !== 0) cur.setMinutes(cur.getMinutes() + (HOURS.slotMin - rem));
+    while (true) {
+      const day = fmtDate(cur); const time = fmtTime(cur);
+      const conflict = appointments.some(a => a.dept === department && a.date === day && a.time === time);
+      if (!conflict) return { date: day, time };
+      cur.setMinutes(cur.getMinutes() + HOURS.slotMin);
+      if (cur.getHours() >= HOURS.end) { cur.setDate(cur.getDate()+1); cur.setHours(HOURS.start,0,0,0); }
+    }
+  };
+
+  const handle = (e) => {
+    e.preventDefault();
+    if (!currentUser || !dept || !symptoms) { addToast('Fill all fields','error'); return; }
+    const slot = getNextSlot(dept);
+    const newA = addAppointment({ patientEmail: currentUser.email, dept, symptoms, date: slot.date, time: slot.time });
+    addToast(`Booked ${newA.date} ${newA.time}`);
+    setDept(''); setSymptoms('');
+  };
+
+  return (
+    <div className="bg-white dark:bg-[#0f1724] p-5 rounded-2xl shadow">
+      <h3 className="font-bold text-lg mb-3">Book Appointment</h3>
+      <form onSubmit={handle} className="space-y-3">
+        <select value={dept} onChange={e=>setDept(e.target.value)} className="w-full px-3 py-2 rounded-lg border" required>
+          <option value="">Select department</option><option>Cardiology</option><option>Neurology</option>
+        </select>
+        <textarea value={symptoms} onChange={e=>setSymptoms(e.target.value)} className="w-full px-3 py-2 rounded-lg border" placeholder="Symptoms..." rows={3} required />
+        <button className="w-full bg-blue-600 text-white py-2 rounded-lg">Book (Auto-schedule)</button>
+        <p className="text-xs opacity-70 mt-2">We’ll assign the next available slot.</p>
+      </form>
+    </div>
+  );
+}
+
+function MyAppointments({ currentUser, appointments }) {
+  const my = appointments.filter(a => a.patientEmail === currentUser.email);
+  return (
+    <div className="bg-white dark:bg-[#0f1724] p-5 rounded-2xl shadow">
+      <h3 className="font-bold text-lg mb-3">Your Appointments</h3>
+      <div className="overflow-x-auto">
+        <table className="w-full text-left">
+          <thead><tr className="border-b"><th className="p-2">Dept</th><th className="p-2">Date</th><th className="p-2">Time</th><th className="p-2">Symptoms</th><th className="p-2">Status</th></tr></thead>
+          <tbody>
+            {my.length ? my.map(a => (
+              <tr key={a.id} className="border-b hover:bg-gray-50">
+                <td className="p-2">{a.dept}</td>
+                <td className="p-2">{a.date}</td>
+                <td className="p-2">{a.time}</td>
+                <td className="p-2 max-w-xs truncate">{a.symptoms}</td>
+                <td className="p-2"><span className="px-2 py-1 rounded-full text-xs bg-yellow-100">{a.status}</span></td>
+              </tr>
+            )) : <tr><td colSpan={5} className="p-3 text-center opacity-70">No appointments found</td></tr>}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  )
+}
+
+/** ---------- Symptom Analyzer stub ---------- **/
+function SymptomAnalyzerStub() {
+  const [symptoms, setSymptoms] = useState('');
+  const [dept, setDept] = useState('');
+  const [result, setResult] = useState('');
+  const analyze = (e) => {
+    e.preventDefault();
+    if (!symptoms || !dept) { alert('Provide symptoms and department'); return; }
+    // TODO: Replace with Gemini API call server-side. This is a safe demo stub.
+    setResult(`**Disclaimer:** This is a demo. Not medical advice.
+
+**Symptom Summary:** ${symptoms}
+
+**Potential areas to investigate:** general check for ${dept} related issues.
+
+**Questions to ask:** 
+1) When did symptoms start?
+2) Any triggers?
+3) Changes in intensity?`);
+  };
+  return (
+    <div className="bg-white dark:bg-[#0f1724] p-4 rounded-2xl shadow">
+      <h4 className="font-semibold mb-2">AI Symptom Analyzer (Demo)</h4>
+      <form onSubmit={analyze} className="space-y-2">
+        <select value={dept} onChange={e=>setDept(e.target.value)} className="w-full px-3 py-2 rounded-lg border">
+          <option value="">Department</option><option>Cardiology</option><option>Neurology</option>
+        </select>
+        <textarea value={symptoms} onChange={e=>setSymptoms(e.target.value)} rows={2} className="w-full px-3 py-2 rounded-lg border" placeholder="Shortness of breath, headache..." />
+        <button className="bg-gradient-to-r from-blue-600 to-purple-600 text-white px-3 py-2 rounded-lg">Analyze</button>
+      </form>
+      {result && <div className="mt-3 prose max-w-none whitespace-pre-wrap text-sm text-gray-800 dark:text-gray-100">{result}</div>}
+    </div>
+  );
+}
+
+/** ---------- Chatbot stub ---------- **/
+function ChatbotStub() {
+  const [open, setOpen] = useState(false);
+  const [messages, setMessages] = useState([{ role:'ai', text:"Hello — how can I help?" }]);
+  const [input, setInput] = useState('');
+  const send = (e) => {
+    e.preventDefault();
+    if(!input.trim()) return;
+    setMessages(prev => [...prev, { role:'user', text: input }]);
+    // demo reply
+    setTimeout(()=> setMessages(prev => [...prev, { role:'ai', text: "Thanks — we'll help you shortly (demo)." }]), 700);
+    setInput('');
+  };
+  return (
+    <>
+      <div className="fixed bottom-6 right-6 z-40">
+        <button onClick={()=>setOpen(v=>!v)} className="w-14 h-14 rounded-full bg-gradient-to-br from-blue-600 to-purple-600 text-white shadow-lg">
+          {open ? '✕' : '💬'}
+        </button>
+      </div>
+      {open && (
+        <div className="fixed bottom-24 right-6 w-80 h-96 bg-white dark:bg-[#0f1724] rounded-2xl shadow-lg flex flex-col overflow-hidden">
+          <div className="p-3 border-b">AI Assistant</div>
+          <div className="flex-grow p-3 overflow-y-auto space-y-2">
+            {messages.map((m, i) => (
+              <div key={i} className={`p-2 rounded-lg ${m.role==='user' ? 'bg-blue-600 text-white self-end' : 'bg-gray-100 dark:bg-[#111827] text-gray-900'}`}>
+                {m.text}
+              </div>
+            ))}
+          </div>
+          <form onSubmit={send} className="p-3 border-t flex gap-2">
+            <input className="flex-grow px-3 py-2 rounded-lg border" value={input} onChange={e=>setInput(e.target.value)} />
+            <button className="px-3 py-2 rounded-lg bg-blue-600 text-white">Send</button>
+          </form>
+        </div>
+      )}
+    </>
+  )
+}
+
+/** ---------- Admin Dashboard ---------- **/
+function AdminDashboard({ users, appointments, updateAppointmentStatus, stats, back, addToast }) {
+  const [search, setSearch] = useState('');
+  const patients = users.filter(u=>u.role==='patient');
+  const filteredPatients = patients.filter(p => !search ? true : (p.name.toLowerCase().includes(search.toLowerCase()) || p.email.toLowerCase().includes(search.toLowerCase())));
+  const filteredAppointments = appointments.filter(a => {
+    if (!search) return true;
+    const patient = patients.find(p => p.email === a.patientEmail);
+    return (patient && patient.name.toLowerCase().includes(search.toLowerCase())) || a.dept.toLowerCase().includes(search.toLowerCase()) || a.symptoms.toLowerCase().includes(search.toLowerCase());
+  });
+
+  return (
+    <div className="space-y-4">
+      <div className="flex items-center justify-between">
+        <h2 className="text-2xl font-bold">Admin Dashboard</h2>
+        <div className="flex gap-2">
+          <div className="text-sm">Patients: <b>{stats.patients}</b></div>
+          <div className="text-sm">Appointments: <b>{stats.appointments}</b></div>
+          <div className="text-sm">Confirmed: <b>{stats.confirmed}</b></div>
+          <button className="px-3 py-1 border rounded" onClick={back}>Sign out</button>
+        </div>
+      </div>
+
+      <div className="bg-white dark:bg-[#0f1724] p-4 rounded-2xl shadow">
+        <div className="flex gap-2 mb-3">
+          <input placeholder="Search patients or appointments..." className="flex-grow px-3 py-2 rounded-lg border" value={search} onChange={e=>setSearch(e.target.value)} />
+          <button className="px-3 py-2 border rounded" onClick={()=>setSearch('')}>Clear</button>
+        </div>
+
+        <div className="grid md:grid-cols-2 gap-4">
+          <div>
+            <h4 className="font-semibold mb-2">Patients</h4>
+            <div className="max-h-56 overflow-y-auto border rounded p-2">
+              {filteredPatients.map(p => (
+                <div key={p.id} className="p-2 border-b last:border-b-0">
+                  <div className="font-semibold">{p.name}</div>
+                  <div className="text-xs opacity-70">{p.email} • {p.phone}</div>
+                </div>
+              ))}
+              {filteredPatients.length===0 && <div className="text-sm opacity-70">No patients found.</div>}
+            </div>
+          </div>
+
+          <div>
+            <h4 className="font-semibold mb-2">Appointments</h4>
+            <div className="max-h-56 overflow-y-auto border rounded p-2">
+              {filteredAppointments.map(a => (
+                <div key={a.id} className="p-2 border-b last:border-b-0">
+                  <div className="flex justify-between items-center">
+                    <div>
+                      <div className="font-semibold">{a.dept} — {a.date} {a.time}</div>
+                      <div className="text-xs opacity-70">{a.symptoms}</div>
+                      <div className="text-xs opacity-60">Patient: {a.patientEmail}</div>
+                    </div>
+                    <div className="flex flex-col gap-2">
+                      <select defaultValue={a.status} onChange={(e)=>{ updateAppointmentStatus(a.id, e.target.value); addToast('Status updated'); }}>
+                        <option>Pending</option><option>Confirmed</option><option>Completed</option><option>Cancelled</option>
+                      </select>
+                    </div>
+                  </div>
+                </div>
+              ))}
+              {filteredAppointments.length===0 && <div className="text-sm opacity-70">No appointments found.</div>}
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  )
+}
+
+/** ---------- Render ---------- **/
+ReactDOM.createRoot(document.getElementById('root')).render(<App />);
+
+  </script>
+</body>
+</html>
